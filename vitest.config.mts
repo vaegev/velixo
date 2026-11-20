@@ -7,7 +7,8 @@ export default defineConfig({
     unstubGlobals: true,
     coverage: {
       include: ["src/**/*.{ts,tsx}"],
-      exclude: ["src/**/*.test.{ts,tsx}", "src/setupTests.ts"],
+      // index.tsx only bootstraps the task pane; it is covered by the manual test in Excel.
+      exclude: ["src/**/*.test.{ts,tsx}", "src/setupTests.ts", "src/taskpane/index.tsx"],
     },
   },
 });
