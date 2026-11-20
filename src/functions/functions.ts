@@ -1,69 +1,26 @@
-﻿/* global clearInterval, console, CustomFunctions, setInterval */
+﻿import { toSpill } from "../domain/orientation";
+import { getFactorialWorker } from "../worker/factorialWorker";
+
+/** Largest supported N. 500! already has 1,135 digits. */
+export const MAX_N = 500;
+
+// The return type is spelled out inline on purpose: the custom functions metadata generator reads
+// it syntactically, so a type alias or `(number | string)[][]` would break functions.json.
 
 /**
- * Adds two numbers.
- * @customfunction
- * @param first First number
- * @param second Second number
- * @returns The sum of the two numbers.
+ * Returns the factorials 0!, 1!, …, N! as a dynamic array that spills into a row.
+ * @customfunction FACTORIALROW
+ * @param n The last factorial to return, from 0 to 500. Decimals are truncated.
+ * @returns The factorials 0! to N!. Values too large to be stored exactly as numbers are returned as text.
  */
-export function add(first: number, second: number): number {
-  return first + second;
-}
+export async function factorialRow(n: number): Promise<Array<Array<number | string>>> {
+  if (!(n >= 0 && n <= MAX_N)) {
+    throw new CustomFunctions.Error(
+      CustomFunctions.ErrorCode.invalidNumber,
+      `N must be a number from 0 to ${MAX_N}.`
+    );
+  }
 
-/**
- * Displays the current time once a second.
- * @customfunction
- * @param invocation Custom function handler
- */
-export function clock(invocation: CustomFunctions.StreamingInvocation<string>): void {
-  const timer = setInterval(() => {
-    const time = currentTime();
-    invocation.setResult(time);
-  }, 1000);
-
-  invocation.onCanceled = () => {
-    clearInterval(timer);
-  };
-}
-
-/**
- * Returns the current time.
- * @returns String with the current time formatted for the current locale.
- */
-export function currentTime(): string {
-  return new Date().toLocaleTimeString();
-}
-
-/**
- * Increments a value once a second.
- * @customfunction
- * @param incrementBy Amount to increment
- * @param invocation Custom function handler
- */
-export function increment(
-  incrementBy: number,
-  invocation: CustomFunctions.StreamingInvocation<number>
-): void {
-  let result = 0;
-  const timer = setInterval(() => {
-    result += incrementBy;
-    invocation.setResult(result);
-  }, 1000);
-
-  invocation.onCanceled = () => {
-    clearInterval(timer);
-  };
-}
-
-/**
- * Writes a message to console.log().
- * @customfunction LOG
- * @param message String to write.
- * @returns String to write.
- */
-export function logMessage(message: string): string {
-  console.log(message);
-
-  return message;
+  const values = await getFactorialWorker().factorials(Math.trunc(n));
+  return toSpill(values, "row");
 }

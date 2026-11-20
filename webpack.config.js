@@ -4,12 +4,11 @@ const devCerts = require("office-addin-dev-certs");
 const CopyWebpackPlugin = require("copy-webpack-plugin");
 const CustomFunctionsMetadataPlugin = require("custom-functions-metadata-plugin");
 const HtmlWebpackPlugin = require("html-webpack-plugin");
-const path = require("path");
 
 const urlDev = "https://localhost:3000/";
 const urlProd = "https://www.contoso.com/"; // CHANGE THIS TO YOUR PRODUCTION DEPLOYMENT LOCATION
 
-/* global require, module, process, __dirname */
+/* global require, module, process */
 
 async function getHttpsOptions() {
   const httpsOptions = await devCerts.getHttpsServerOptions();
@@ -21,39 +20,33 @@ module.exports = async (env, options) => {
   const config = {
     devtool: "source-map",
     entry: {
-      polyfill: ["core-js/stable", "regenerator-runtime/runtime"],
-      taskpane: ["./src/taskpane/taskpane.ts", "./src/taskpane/taskpane.html"],
-      commands: "./src/commands/commands.ts",
+      taskpane: "./src/taskpane/index.tsx",
       functions: "./src/functions/functions.ts",
     },
     output: {
       clean: true,
     },
     resolve: {
-      extensions: [".ts", ".html", ".js"],
+      extensions: [".ts", ".tsx", ".js"],
     },
     module: {
       rules: [
         {
-          test: /\.ts$/,
+          test: /\.tsx?$/,
           exclude: /node_modules/,
-          use: {
-            loader: "babel-loader"
-          },
-        },
-        {
-          test: /\.html$/,
-          exclude: /node_modules/,
-          use: "html-loader",
-        },
-        {
-          test: /\.(png|jpg|jpeg|gif|ico)$/,
-          type: "asset/resource",
-          generator: {
-            filename: "assets/[name][ext][query]",
-          },
+          use: "ts-loader",
         },
       ],
+    },
+    optimization: {
+      // Both entries are loaded into the same shared-runtime page. A single runtime chunk makes
+      // them share module instances (e.g. the settings store) instead of each entry getting its own copy.
+      runtimeChunk: "single",
+    },
+    performance: {
+      // React + Fluent UI put the task pane bundle just above webpack's default 244 KiB hint.
+      maxAssetSize: 400 * 1024,
+      maxEntrypointSize: 400 * 1024,
     },
     plugins: [
       new CustomFunctionsMetadataPlugin({
@@ -63,7 +56,7 @@ module.exports = async (env, options) => {
       new HtmlWebpackPlugin({
         filename: "taskpane.html",
         template: "./src/taskpane/taskpane.html",
-        chunks: ["polyfill", "taskpane", "functions", "commands"],
+        chunks: ["taskpane", "functions"],
       }),
       new CopyWebpackPlugin({
         patterns: [
@@ -75,11 +68,7 @@ module.exports = async (env, options) => {
             from: "manifest*.xml",
             to: "[name]" + "[ext]",
             transform(content) {
-              if (dev) {
-                return content;
-              } else {
-                return content.toString().replace(urlDev, urlProd);
-              }
+              return dev ? content : content.toString().replaceAll(urlDev, urlProd);
             },
           },
         ],
@@ -91,7 +80,10 @@ module.exports = async (env, options) => {
       },
       server: {
         type: "https",
-        options: env.WEBPACK_BUILD || options.https !== undefined ? options.https : await getHttpsOptions(),
+        options:
+          env.WEBPACK_BUILD || options.https !== undefined
+            ? options.https
+            : await getHttpsOptions(),
       },
       port: process.env.npm_package_config_dev_server_port || 3000,
     },

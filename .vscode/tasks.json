@@ -30,14 +30,7 @@
       "label": "Debug: Excel Desktop",
       "type": "shell",
       "command": "npm",
-      "args": [
-        "run",
-        "start",
-        "--",
-        "desktop",
-        "--app",
-        "excel"
-      ],
+      "args": ["run", "start", "--", "desktop", "--app", "excel"],
       "presentation": {
         "clear": true,
         "panel": "dedicated"
@@ -69,17 +62,13 @@
       "label": "Lint: Check for problems",
       "type": "npm",
       "script": "lint",
-      "problemMatcher": [
-        "$eslint-stylish"
-      ]
+      "problemMatcher": ["$eslint-stylish"]
     },
     {
       "label": "Lint: Fix all auto-fixable problems",
       "type": "npm",
       "script": "lint:fix",
-      "problemMatcher": [
-        "$eslint-stylish"
-      ]
+      "problemMatcher": ["$eslint-stylish"]
     },
     {
       "label": "Stop Debug",
