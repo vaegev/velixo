@@ -62,4 +62,26 @@ describe("task pane", () => {
       await screen.findByText("The setting could not be applied: Excel is busy.")
     ).toBeInTheDocument();
   });
+
+  it("shows an error even when the failure is not an Error object", async () => {
+    vi.mocked(saveOrientation).mockRejectedValueOnce("Workbook is read-only");
+    renderApp();
+
+    await userEvent.click(screen.getByRole("radio", { name: "Column" }));
+
+    expect(
+      await screen.findByText("The setting could not be applied: Workbook is read-only")
+    ).toBeInTheDocument();
+  });
+
+  it("clears the previous error when the user tries again", async () => {
+    vi.mocked(recalculateWorkbook).mockRejectedValueOnce(new Error("Excel is busy."));
+    renderApp();
+    await userEvent.click(screen.getByRole("radio", { name: "Column" }));
+    await screen.findByText("The setting could not be applied: Excel is busy.");
+
+    await userEvent.click(screen.getByRole("radio", { name: "Row" }));
+
+    expect(screen.queryByText(/could not be applied/)).not.toBeInTheDocument();
+  });
 });

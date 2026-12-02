@@ -1,4 +1,4 @@
-﻿import { toSpill } from "../domain/orientation";
+import { toSpill } from "../domain/orientation";
 import { loadSettings, settingsStore } from "../settings/settingsStore";
 import { getFactorialWorker } from "../worker/factorialWorker";
 
