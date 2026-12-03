@@ -16,7 +16,7 @@ export function App() {
   return (
     <main className={styles.root}>
       <Title3 as="h1">Factorial settings</Title3>
-      <Body1>
+      <Body1 as="p">
         Type <code>=TESTVELIXO.FACTORIALROW(5)</code> in a cell to get the factorials 0! to 5!.
       </Body1>
       <OrientationPicker />

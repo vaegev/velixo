@@ -42,4 +42,11 @@ describe("FactorialSequence", () => {
 
     expect(sequence.upTo(3)).toEqual([1n, 1n, 2n, 6n]);
   });
+
+  it.each([-1, 1.5, NaN, Infinity])("rejects n = %d instead of computing", (n) => {
+    const sequence = new FactorialSequence();
+
+    expect(() => sequence.upTo(n)).toThrow(RangeError);
+    expect(sequence.size).toBe(1);
+  });
 });

@@ -6,21 +6,33 @@ import { useSettings } from "./useSettings";
 export function OrientationPicker() {
   const orientation = useSettings((state) => state.orientation);
   const setOrientation = useSettings((state) => state.setOrientation);
+  const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string>();
 
-  const handleChange = (_event: unknown, { value }: RadioGroupOnChangeData) => {
+  // One change at a time: the options are disabled until the previous change has been saved and
+  // recalculated, so changes can't interleave and an old error can't replace a newer result.
+  const handleChange = async (_event: unknown, { value }: RadioGroupOnChangeData) => {
     if (!isOrientation(value)) return;
 
+    setApplying(true);
     setError(undefined);
-    setOrientation(value).catch((reason: unknown) => {
+    try {
+      await setOrientation(value);
+    } catch (reason) {
       const message = reason instanceof Error ? reason.message : String(reason);
       setError(`The setting could not be applied: ${message}`);
-    });
+    } finally {
+      setApplying(false);
+    }
   };
 
   return (
-    <Field label="Spill the results into a" validationMessage={error}>
-      <RadioGroup value={orientation} onChange={handleChange}>
+    <Field
+      label="Spill the results into a"
+      hint={applying ? "Applying…" : undefined}
+      validationMessage={error}
+    >
+      <RadioGroup value={orientation} onChange={handleChange} disabled={applying}>
         <Radio value="row" label="Row" />
         <Radio value="column" label="Column" />
       </RadioGroup>

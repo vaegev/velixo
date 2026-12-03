@@ -32,7 +32,7 @@ describe("settingsStore", () => {
     expect(settingsStore.getState().orientation).toBe("row");
   });
 
-  it("applies a new orientation: updates the state, saves it and recalculates", async () => {
+  it("applies a new orientation: saves it first, then updates the state and recalculates", async () => {
     const { settingsStore, saveOrientation, recalculateWorkbook } = await importModules();
 
     await settingsStore.getState().setOrientation("column");
@@ -40,16 +40,30 @@ describe("settingsStore", () => {
     expect(settingsStore.getState().orientation).toBe("column");
     expect(saveOrientation).toHaveBeenCalledWith("column");
     expect(recalculateWorkbook).toHaveBeenCalledOnce();
+    expect(saveOrientation.mock.invocationCallOrder[0]).toBeLessThan(
+      recalculateWorkbook.mock.invocationCallOrder[0]
+    );
   });
 
-  it("still recalculates, but reports the error, when saving fails", async () => {
+  it("keeps the previous orientation and does not recalculate when saving fails", async () => {
     const { settingsStore, saveOrientation, recalculateWorkbook } = await importModules();
     saveOrientation.mockRejectedValue(new Error("The workbook is read-only."));
 
     await expect(settingsStore.getState().setOrientation("column")).rejects.toThrow(
       "The workbook is read-only."
     );
-    expect(recalculateWorkbook).toHaveBeenCalledOnce();
+    expect(settingsStore.getState().orientation).toBe("row");
+    expect(recalculateWorkbook).not.toHaveBeenCalled();
+  });
+
+  it("keeps the saved orientation but reports the error when recalculation fails", async () => {
+    const { settingsStore, recalculateWorkbook } = await importModules();
+    recalculateWorkbook.mockRejectedValue(new Error("Excel is busy."));
+
+    await expect(settingsStore.getState().setOrientation("column")).rejects.toThrow(
+      "Excel is busy."
+    );
+    expect(settingsStore.getState().orientation).toBe("column");
   });
 });
 
@@ -83,5 +97,28 @@ describe("loadSettings", () => {
 
     expect(settingsStore.getState().orientation).toBe("row");
     expect(warn).toHaveBeenCalled();
+  });
+
+  it("keeps the default orientation when Office never becomes ready", async () => {
+    const { settingsStore, loadSettings, loadOrientation } = await importModules();
+    vi.mocked(Office.onReady).mockRejectedValue(new Error("Office.js failed to load."));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    await expect(loadSettings()).resolves.toBeUndefined();
+
+    expect(settingsStore.getState().orientation).toBe("row");
+    expect(loadOrientation).not.toHaveBeenCalled();
+  });
+
+  it("retries on the next call after a failed load", async () => {
+    const { settingsStore, loadSettings, loadOrientation } = await importModules();
+    loadOrientation.mockRejectedValueOnce(new Error("Excel is busy.")).mockResolvedValue("column");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    await loadSettings();
+    await loadSettings();
+
+    expect(loadOrientation).toHaveBeenCalledTimes(2);
+    expect(settingsStore.getState().orientation).toBe("column");
   });
 });

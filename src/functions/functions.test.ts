@@ -57,17 +57,22 @@ describe("FACTORIALROW", () => {
     await expect(factorialRow(1)).resolves.toEqual([[1], [1]]);
   });
 
-  it("truncates decimals, like Excel's FACT", async () => {
-    await factorialRow(3.9);
+  it.each([
+    [3.9, 3],
+    [MAX_N + 0.5, MAX_N],
+  ])("truncates N = %d to %d, like Excel's FACT", async (n, truncated) => {
+    await factorialRow(n);
 
-    expect(factorials).toHaveBeenCalledWith(3);
+    expect(factorials).toHaveBeenCalledWith(truncated);
   });
 
-  it.each([0, MAX_N])("accepts the bound N = %d", async (n) => {
-    await expect(factorialRow(n)).resolves.toBeDefined();
+  it.each([0, MAX_N])("returns N + 1 values at the bound N = %d", async (n) => {
+    const [row] = await factorialRow(n);
+
+    expect(row).toHaveLength(n + 1);
   });
 
-  it.each([-1, -0.5, MAX_N + 0.5, NaN, Infinity])("returns #NUM! for N = %d", async (n) => {
+  it.each([-1, -0.5, MAX_N + 1, NaN, Infinity])("returns #NUM! for N = %d", async (n) => {
     await expect(factorialRow(n)).rejects.toMatchObject({
       code: "#NUM!",
       message: `N must be a number from 0 to ${MAX_N}.`,

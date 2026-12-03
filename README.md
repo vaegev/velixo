@@ -96,10 +96,12 @@ In a shared runtime the task pane and the custom functions run in **one** JavaSc
 - **Persistence per workbook.**
   - The orientation is stored with [`Excel.Workbook.settings`](https://learn.microsoft.com/javascript/api/excel/excel.settingcollection). Microsoft [recommends](https://learn.microsoft.com/office/dev/add-ins/develop/persisting-add-in-state-and-settings) this over the older Common API settings and over `localStorage`.
   - Excel also stores the spilled results in the workbook, so a per-workbook setting always matches them. A per-browser setting could disagree with the saved results, and coauthors would see different shapes.
+  - A change is saved first, and only then applied and recalculated. If saving fails (for example, in a read-only workbook), nothing changes, so the results never disagree with the saved setting.
+  - The task pane disables the options while a change is being applied, so two changes can't interleave and an old error can't replace a newer result.
 - **Startup timing.**
   - Either a formula calculation or opening the task pane can start the runtime. `loadSettings()` loads the saved orientation once, after `Office.onReady`.
-  - The function and the task pane both await it, so a formula evaluated at startup still uses the saved orientation.
-  - If loading fails, the default (row) is used and a warning is logged.
+  - The function and the task pane both await it, so a formula evaluated at startup still uses the saved orientation. The task pane shows a spinner until then.
+  - If loading fails, the current orientation is kept, a warning is logged, and the next call tries again.
 - **Precision (optional 4).**
   - Factorials are computed as `BigInt`.
   - A cell is returned as a **number** while the value fits a double exactly (≤ `Number.MAX_SAFE_INTEGER`, i.e. up to 18!). Beyond that it's returned as **exact text**.
@@ -112,10 +114,11 @@ In a shared runtime the task pane and the custom functions run in **one** JavaSc
 - **Web worker (optional 5).**
   - The worker is bundled by webpack 5 from `new Worker(new URL(…, import.meta.url))`.
   - [Comlink](https://github.com/GoogleChromeLabs/comlink) gives a typed `await worker.factorials(n)`, instead of a hand-written message/job-id protocol like the one in [Microsoft's sample](https://github.com/OfficeDev/Office-Add-in-samples/tree/main/Excel-custom-functions/web-worker).
+  - If the worker fails (for example, its script can't load), calls in flight are rejected, so Excel shows an error instead of `#BUSY!` forever, and the next call starts a fresh worker.
 - **Input handling.**
-  - N is truncated like `FACT`.
-  - Anything outside 0–500, including `NaN`, returns `#NUM!` with an explanatory message (`CustomFunctions.Error`).
-  - Excel itself turns non-numeric text into `#VALUE!` before the function is called.
+  - Like `FACT`, negative N is invalid and decimals are truncated, so `500.9` means 500.
+  - Anything outside 0–500 after truncation, including `NaN`, returns `#NUM!` with an explanatory message (`CustomFunctions.Error`).
+  - Excel itself turns non-numeric text into `#VALUE!` before the function is called, because the parameter is declared as `number` in `functions.json`.
 - **Metadata quirk.**
   - `functions.json` is generated from the JSDoc of `factorialRow` by `custom-functions-metadata-plugin`, which also adds the `CustomFunctions.associate` call.
   - The generator reads the signature as text: the return type must be written inline as `Promise<Array<Array<number | string>>>` to get a `matrix` result. A type alias or `(number | string)[][]` fails the build.
@@ -141,14 +144,15 @@ The project started from [OfficeDev/Excel-Custom-Functions-Shared](https://githu
 
 ## Testing
 
-`npm test` runs 47 tests (Vitest, jsdom, Testing Library). `npm run test:coverage` reports 100% line coverage; `src/taskpane/index.tsx` is excluded because it only bootstraps the task pane.
+`npm test` runs 64 tests (Vitest, jsdom, Testing Library). `npm run test:coverage` reports 100% line coverage; `src/taskpane/index.tsx` is excluded because it only bootstraps the task pane.
 
-- **Domain:** 0!–5!, 20!, 25!, and 500! (1,135 digits, known leading digits, exactly 124 trailing zeros). Also cache reuse (`size` grows only as needed), defensive copies, the 2^53 and 18!/19! number/text boundary, and spill shapes.
-- **Worker:** the exposed API, and the lazy, reused worker instance that the cache depends on.
-- **Custom function:** row and column output, waiting for saved settings, truncation, the 0 and 500 bounds, and `#NUM!` for invalid N (with the worker never called).
-- **Office adapters:** load, save, round trip and the fallback for missing or invalid settings, all against a small `Excel.run` fake. `office-addin-mock` was tried and dropped, because it doesn't model `*OrNullObject` results.
-- **Settings store:** applying an orientation saves it and recalculates; failures are reported; settings load exactly once; loading falls back to the default on errors.
-- **Task pane:** renders the current orientation, applies the user's choice, and shows (and clears) an error when applying fails.
+- **Domain:** 0!–5!, 20!, 25!, and 500! (1,135 digits, known leading digits, exactly 124 trailing zeros). Also cache reuse (`size` grows only as needed), defensive copies, rejected invalid input, the 2^53 and 18!/19! number/text boundary, and spill shapes.
+- **Worker:** the exposed API, the lazy, reused worker instance that the cache depends on, and recovery when the worker fails.
+- **Custom function:** row and column output, waiting for saved settings, truncation (also just above 500), N + 1 values at the 0 and 500 bounds, and `#NUM!` for invalid N (with the worker never called).
+- **Integration:** the real custom function, store and worker API, with the worker API behind a real `MessageChannel`, so values make the same structured-clone round trip as in the add-in. Only the Excel adapters and the worker thread itself are replaced.
+- **Office adapters:** load, save, overwrite, Excel errors, and the fallback for missing or invalid settings. They run against a small `Excel.run` fake that models Office.js batching: values can only be read after `load()` and `sync()`, and writes apply on `sync()`, so dropping either call fails the tests. `office-addin-mock` was tried and dropped, because it doesn't model `*OrNullObject` results.
+- **Settings store:** a change is saved before it's applied and recalculated; a failed save changes nothing; a failed recalculation keeps the saved change and reports the error; settings load exactly once, fall back on errors (including `Office.onReady` failing) and retry after a failure.
+- **Task pane:** renders the current orientation, applies the user's choice, disables the options while applying, keeps the previous choice when saving fails, and shows (and clears) errors.
 
 Manual end-to-end check in Excel on the web:
 
@@ -164,6 +168,8 @@ Manual end-to-end check in Excel on the web:
 - **Coauthoring:** a toggle made by another coauthor isn't picked up live. It applies after a reload. Listening to `Workbook.onSettingsChanged` would fix that.
 - **Recalculation scope:** a full calculation recalculates all open workbooks (see Design decisions).
 - **Text values:** values from 19! up are text, so Excel left-aligns them and they can't be used in arithmetic. That's the trade-off for exact digits.
+- **Theme:** the task pane always uses Fluent UI's light theme; it doesn't follow a dark Office theme.
+- **Manifest validation in CI:** `npm run validate` calls Microsoft's online validation service, so it's run locally rather than in CI, which would then depend on an external service.
 - **Production deployment:** replace `https://www.contoso.com/` in [`webpack.config.js`](webpack.config.js) and the `SupportUrl` in the manifest.
 - **`npm audit` warnings:** they come from Microsoft's dev tooling behind `npm start`: `office-addin-debugging` → `@microsoft/m365agentstoolkit-cli`, which pins vulnerable major versions of `@azure/msal-node` and `glob`. Even the latest releases pin them, so `npm audit fix` can't resolve them. None of it ends up in the add-in bundle.
 
@@ -188,6 +194,14 @@ I used an **AI coding agent** (an LLM-based assistant that reads the repository,
    - Before submitting, I asked it to check the repository for malicious code and to review it against the task's requirements and evaluation criteria. It found nothing malicious.
    - Based on the review, it restored Microsoft's license notice for the template code (`THIRD-PARTY-NOTICES.txt`) and changed `eslint.config.mjs` so it no longer imports `eslint`, which isn't a dependency of this project.
    - It first suggested `npm audit fix` for the reported vulnerabilities. That fixed nothing, because Microsoft's latest dev tooling pins the vulnerable versions, so they're documented under Limitations instead.
+   - A second review pass produced a list of findings. It fixed these:
+     - a failed save no longer leaves an unsaved orientation applied;
+     - the task pane can't start a second change while one is in flight;
+     - a failed settings load is retried instead of being kept for the rest of the session;
+     - a failed worker no longer leaves calls hanging;
+     - N is now truncated before the 500 check;
+     - the adapter tests' fake now enforces `load()`/`sync()`, and an integration test was added.
+   - It declined two findings and documented its reasons above: a `typeof` check on N (Excel already enforces the `number` type) and dark-theme support.
 5. **My part.**
    - I approved the plan and its design decisions.
    - I ran the end-to-end check in Excel on the web (see Testing); that can't be automated here.

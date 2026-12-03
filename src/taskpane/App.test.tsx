@@ -1,5 +1,5 @@
 import { FluentProvider, webLightTheme } from "@fluentui/react-components";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { recalculateWorkbook } from "../office/recalculation";
@@ -46,10 +46,41 @@ describe("task pane", () => {
 
     await userEvent.click(screen.getByRole("radio", { name: "Column" }));
 
-    expect(screen.getByRole("radio", { name: "Column" })).toBeChecked();
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Column" })).toBeChecked());
     expect(settingsStore.getState().orientation).toBe("column");
     expect(saveOrientation).toHaveBeenCalledWith("column");
     expect(recalculateWorkbook).toHaveBeenCalledOnce();
+  });
+
+  it("disables the options until the change has been applied", async () => {
+    let finishSaving = () => {};
+    vi.mocked(saveOrientation).mockReturnValueOnce(
+      new Promise<void>((resolve) => (finishSaving = resolve))
+    );
+    renderApp();
+
+    await userEvent.click(screen.getByRole("radio", { name: "Column" }));
+
+    expect(screen.getByRole("radio", { name: "Row" })).toBeDisabled();
+    expect(screen.getByText("Applying…")).toBeInTheDocument();
+
+    finishSaving();
+
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Row" })).toBeEnabled());
+    expect(screen.getByRole("radio", { name: "Column" })).toBeChecked();
+  });
+
+  it("keeps the previous orientation when the new one cannot be saved", async () => {
+    vi.mocked(saveOrientation).mockRejectedValueOnce(new Error("The workbook is read-only."));
+    renderApp();
+
+    await userEvent.click(screen.getByRole("radio", { name: "Column" }));
+
+    expect(
+      await screen.findByText("The setting could not be applied: The workbook is read-only.")
+    ).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Row" })).toBeChecked();
+    expect(recalculateWorkbook).not.toHaveBeenCalled();
   });
 
   it("shows an error when the orientation cannot be applied", async () => {

@@ -16,16 +16,15 @@ export const MAX_N = 500;
  * @returns The factorials 0! to N!. Values too large to be stored exactly as numbers are returned as text.
  */
 export async function factorialRow(n: number): Promise<Array<Array<number | string>>> {
-  if (!(n >= 0 && n <= MAX_N)) {
+  // Like FACT: negative numbers are invalid and decimals are truncated, so 500.9 means 500.
+  const count = Math.trunc(n);
+  if (!(n >= 0 && count <= MAX_N)) {
     throw new CustomFunctions.Error(
       CustomFunctions.ErrorCode.invalidNumber,
       `N must be a number from 0 to ${MAX_N}.`
     );
   }
 
-  const [values] = await Promise.all([
-    getFactorialWorker().factorials(Math.trunc(n)),
-    loadSettings(),
-  ]);
+  const [values] = await Promise.all([getFactorialWorker().factorials(count), loadSettings()]);
   return toSpill(values, settingsStore.getState().orientation);
 }
