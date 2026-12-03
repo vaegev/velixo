@@ -161,7 +161,7 @@ Manual end-to-end check in Excel on the web:
 3. After reloading the page, **Column** is still selected and the result is still vertical.
 4. `=TESTVELIXO.FACTORIALROW(500)` returns 501 cells.
 5. `=TESTVELIXO.FACTORIALROW(-1)` returns `#NUM!`.
-6. DevTools shows the `factorial-worker` thread.
+6. The results come from the web worker: it is the only code path that computes factorials, and a failed worker returns an error instead of falling back to the main thread. (DevTools → Sources → Threads also lists `factorial-worker`.)
 
 ## Limitations and next steps
 
@@ -204,4 +204,5 @@ I used an **AI coding agent** (an LLM-based assistant that reads the repository,
    - It declined two findings and documented its reasons above: a `typeof` check on N (Excel already enforces the `number` type) and dark-theme support.
 5. **My part.**
    - I approved the plan and its design decisions.
-   - I ran the end-to-end check in Excel on the web (see Testing); that can't be automated here.
+   - The end-to-end check in Excel on the web (see Testing) was driven by the AI in my own Chrome browser, through a browser-automation extension. I signed in, uploaded `manifest.xml` through the file picker and trusted the local HTTPS certificate myself; it typed the formulas, toggled the task pane, reloaded the page and read the results.
+   - That check found one setup problem: `office-addin-dev-certs install` reported the certificate as trusted when its CA was only present in the keychain, without a trust setting, so Chrome blocked `https://localhost:3000`. Marking the CA as trusted in Keychain Access fixed it.
